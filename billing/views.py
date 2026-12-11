@@ -1,49 +1,56 @@
-from django.shortcuts import render
-
-# Create your views here.
-# billing/views.py
+import json
+import os
 
 import stripe
-from django.conf import settings
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
-from django.contrib.auth.decorators import login_required
-from .models import Customer
+from django.contrib.auth import get_user_model
 from django.http import HttpResponse
+from django.views.decorators.csrf import csrf_exempt
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-stripe.api_key = settings.STRIPE_SECRET_KEY
+from .models import Membership
 
-@login_required
-def create_checkout_session(request):
-    YOUR_DOMAIN = "http://localhost:5173"  # or your Netlify domain
+WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 
-    try:
-        # Create Stripe Customer if not already created
-        customer, created = Customer.objects.get_or_create(
-            user=request.user,
-            defaults={
-                "stripe_customer_id": stripe.Customer.create(
-                    email=request.user.email
-                ).id
-            },
-        )
-
-        checkout_session = stripe.checkout.Session.create(
-            customer=customer.stripe_customer_id,
-            payment_method_types=['card'],
-            line_items=[{
-                'price': 'price_abc123',  # from Stripe dashboard
-                'quantity': 1,
-            }],
-            mode='subscription',
-            success_url=YOUR_DOMAIN + '/success',
-            cancel_url=YOUR_DOMAIN + '/cancel',
-        )
-
-        return JsonResponse({'id': checkout_session.id})
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
 
 @csrf_exempt
 def stripe_webhook(request):
+    sig = request.META.get("HTTP_STRIPE_SIGNATURE", "")
+    try:
+        event = stripe.Webhook.construct_event(request.body, sig, WEBHOOK_SECRET)
+    except Exception:
+        return HttpResponse(status=400)  # bad signature: not from Stripe
+
+    obj = json.loads(request.body)["data"]["object"]
+    etype = event["type"]
+
+    if etype == "checkout.session.completed":
+        paid = obj.get("payment_status") in ("paid", "no_payment_required")
+        user = None
+        try:
+            user = get_user_model().objects.filter(pk=int(obj.get("client_reference_id"))).first()
+        except (TypeError, ValueError):
+            pass
+        if user and paid:
+            Membership.objects.update_or_create(
+                user=user,
+                defaults={"plan": "pro", "stripe_customer_id": obj.get("customer") or ""},
+            )
+
+    elif etype == "customer.subscription.deleted":
+        Membership.objects.filter(stripe_customer_id=obj.get("customer")).update(plan="free")
+
     return HttpResponse(status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def me(request):
+    m, _ = Membership.objects.get_or_create(user=request.user)
+    return Response({
+        "id": request.user.pk,
+        "username": request.user.get_username(),
+        "email": request.user.email,
+        "plan": m.plan,
+    })

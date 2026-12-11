@@ -16,6 +16,7 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from billing.views import stripe_webhook
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -23,6 +24,7 @@ urlpatterns = [
     path('api/auth/registration/', include('dj_rest_auth.registration.urls')),
     path('accounts/', include('allauth.urls')),  # Add this
     path("api/accounts/", include("accounts.urls")),
-    path('billing/', include('billing.urls')),
+    path("api/billing/", include("billing.urls")),
+    path("api/stripe/webhook/", stripe_webhook),  # matches the URL already set in Stripe
     path("api/sage/", include("sage.urls")),
 ]
