@@ -26,3 +26,10 @@ class Subscription(models.Model):
     stripe_subscription_id = models.CharField(max_length=100)
     status = models.CharField(max_length=50)  # active, canceled, etc.
     created = models.DateTimeField(auto_now_add=True)
+
+class UploadLog(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="upload_logs"
+    )
+    platforms = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)

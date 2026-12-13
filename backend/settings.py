@@ -284,6 +284,11 @@ CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_METHODS = ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"]
 CORS_ALLOW_ALL_HEADERS = True
 
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^null$",                  # packaged Electron app (loaded from disk)
+    r"^http://localhost:\d+$",  # local dev servers
+]
+
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 CSRF_TRUSTED_ORIGINS = [
