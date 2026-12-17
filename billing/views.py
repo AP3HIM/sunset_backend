@@ -13,6 +13,7 @@ from .models import Membership
 from datetime import timedelta
 from django.utils import timezone
 from .models import Membership, UploadLog
+from .limits import caption_usage
 
 WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 
@@ -72,6 +73,7 @@ def me(request):
         "email": request.user.email,
         "plan": m.plan,
         "usage": _usage(request.user, m.plan),
+        "captions": caption_usage(request.user, m.plan),
     })
 
 @api_view(["POST"])
