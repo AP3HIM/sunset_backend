@@ -18,3 +18,10 @@ def caption_usage(user, plan):
 def captions_last_day(user):
     since = timezone.now() - timedelta(days=1)
     return CaptionLog.objects.filter(user=user, created_at__gte=since).count()
+
+def effective_plan(m):
+    if m.plan == "pro":
+        return "pro"
+    if m.trial_ends_at and m.trial_ends_at > timezone.now():
+        return "pro"
+    return "free"

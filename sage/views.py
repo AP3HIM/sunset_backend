@@ -4,11 +4,12 @@ import os
 import re
 
 import anthropic
+from requests import request
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from billing.limits import DAILY_CAPTION_CAP, caption_usage, captions_last_day
+from billing.limits import DAILY_CAPTION_CAP, caption_usage, captions_last_day, effective_plan
 from billing.models import CaptionLog, Membership
 
 logger = logging.getLogger(__name__)
@@ -61,10 +62,11 @@ def generate_captions(request):
         platform = "instagram"
 
     m, _ = Membership.objects.get_or_create(user=request.user)
-    usage = caption_usage(request.user, m.plan)
+    plan = effective_plan(m)
+    usage = caption_usage(request.user, plan)
     if usage["remaining"] <= 0:
         return Response(
-            {"error": "You've used all your caption generations this month.", "plan": m.plan, **usage},
+            {"error": "You've used all your caption generations this month.", "plan": plan, **usage},
             status=403,
         )
     if captions_last_day(request.user) >= DAILY_CAPTION_CAP:
@@ -99,6 +101,6 @@ def generate_captions(request):
     CaptionLog.objects.create(user=request.user, platform=platform)
     return Response({
         "captions": [{"caption": c} for c in captions],
-        "plan": m.plan,
-        "usage": caption_usage(request.user, m.plan),
+        "plan": plan,
+        "usage": caption_usage(request.user, plan),
     })

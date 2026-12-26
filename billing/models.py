@@ -18,6 +18,9 @@ class Membership(models.Model):
     stripe_customer_id = models.CharField(max_length=64, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    trial_code = models.CharField(max_length=40, blank=True)
+
     def __str__(self):
         return f"{self.user} ({self.plan})"
 

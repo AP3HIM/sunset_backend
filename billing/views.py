@@ -1,21 +1,22 @@
 import json
 import os
+from datetime import timedelta
 
 import stripe
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Membership
-from datetime import timedelta
-from django.utils import timezone
+from .limits import caption_usage, effective_plan
 from .models import Membership, UploadLog
-from .limits import caption_usage
 
 WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+FREE_WEEKLY_UPLOADS = 5
+TRIAL_CODES = {"linkedin": {"days": 7, "max": 100}}  # first 100 people
 
 
 @csrf_exempt
@@ -48,9 +49,6 @@ def stripe_webhook(request):
     return HttpResponse(status=200)
 
 
-FREE_WEEKLY_UPLOADS = 5
-
-
 def _usage(user, plan):
     since = timezone.now() - timedelta(days=7)
     used = UploadLog.objects.filter(user=user, created_at__gte=since).count()
@@ -67,22 +65,27 @@ def _usage(user, plan):
 @permission_classes([IsAuthenticated])
 def me(request):
     m, _ = Membership.objects.get_or_create(user=request.user)
+    plan = effective_plan(m)
+    on_trial = m.plan != "pro" and plan == "pro"
     return Response({
         "id": request.user.pk,
         "username": request.user.get_username(),
         "email": request.user.email,
-        "plan": m.plan,
-        "usage": _usage(request.user, m.plan),
-        "captions": caption_usage(request.user, m.plan),
+        "plan": plan,
+        "trial_ends_at": m.trial_ends_at.isoformat() if on_trial else None,
+        "usage": _usage(request.user, plan),
+        "captions": caption_usage(request.user, plan),
     })
+
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def authorize_upload(request):
     m, _ = Membership.objects.get_or_create(user=request.user)
-    usage = _usage(request.user, m.plan)
+    plan = effective_plan(m)
+    usage = _usage(request.user, plan)
 
-    if m.plan != "pro" and usage["remaining"] <= 0:
+    if plan != "pro" and usage["remaining"] <= 0:
         since = timezone.now() - timedelta(days=7)
         oldest = (
             UploadLog.objects.filter(user=request.user, created_at__gte=since)
@@ -90,7 +93,7 @@ def authorize_upload(request):
         )
         resets_at = (oldest.created_at + timedelta(days=7)).isoformat() if oldest else None
         return Response(
-            {"allowed": False, "plan": m.plan, **usage, "resets_at": resets_at},
+            {"allowed": False, "plan": plan, **usage, "resets_at": resets_at},
             status=403,
         )
 
@@ -98,4 +101,24 @@ def authorize_upload(request):
     if not isinstance(plats, list):
         plats = []
     UploadLog.objects.create(user=request.user, platforms=",".join(map(str, plats))[:100])
-    return Response({"allowed": True, "plan": m.plan, **_usage(request.user, m.plan)})
+    return Response({"allowed": True, "plan": plan, **_usage(request.user, plan)})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def redeem_trial(request):
+    code = str(request.data.get("code", "")).strip().lower()
+    cfg = TRIAL_CODES.get(code)
+    if not cfg:
+        return Response({"error": "That trial link isn't valid."}, status=400)
+    m, _ = Membership.objects.get_or_create(user=request.user)
+    if m.plan == "pro":
+        return Response({"error": "You're already on Pro."}, status=409)
+    if m.trial_ends_at:
+        return Response({"error": "A trial was already used on this account."}, status=409)
+    if Membership.objects.filter(trial_code=code).count() >= cfg["max"]:
+        return Response({"error": "This trial offer is full."}, status=410)
+    m.trial_code = code
+    m.trial_ends_at = timezone.now() + timedelta(days=cfg["days"])
+    m.save()
+    return Response({"ok": True, "plan": "pro", "trial_ends_at": m.trial_ends_at.isoformat()})
