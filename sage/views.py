@@ -4,7 +4,6 @@ import os
 import re
 
 import anthropic
-from requests import request
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -72,7 +71,7 @@ def generate_captions(request):
     if captions_last_day(request.user) >= DAILY_CAPTION_CAP:
         return Response({"error": "Daily caption limit reached. Try again tomorrow."}, status=429)
 
-    n = 10 if m.plan == "pro" else 3
+    n = 10 if plan == "pro" else 3
     user_msg = (
         f"Platform rules: {PLATFORM_RULES[platform]}\n"
         f"Number of captions: {n}\n"
